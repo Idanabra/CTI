@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SAP CTI Demo Widget</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="widget">
+
+    <header class="widget__header">
+      <span class="widget__title">☎ CTI Demo Widget</span>
+      <span id="statusPill" class="status-pill status-pill--idle">IDLE</span>
+    </header>
+
+    <section class="widget__field">
+      <label for="targetUrl">Target URL (SAP tenant &mdash; HTTPS only)</label>
+      <input id="targetUrl" type="text" value="https://my000000.crm.cloud.sap" spellcheck="false" />
+      <div id="urlHint" class="hint">This is the URL every event below is posted to.</div>
+    </section>
+
+    <section class="widget__field">
+      <label>Caller number (ANI) &mdash; fixed for this demo</label>
+      <input id="aniField" type="text" value="+972542188594" disabled />
+    </section>
+
+    <section class="widget__actions">
+      <button id="btnNotify" class="btn btn--notify">📞 Inbound Call</button>
+      <button id="btnAccept" class="btn btn--accept" disabled>✅ Accept</button>
+      <button id="btnEnd" class="btn btn--end" disabled>🔴 End</button>
+    </section>
+
+    <section class="widget__payload">
+      <label>Last event payload sent</label>
+      <pre id="payloadView">&mdash; no event sent yet &mdash;</pre>
+    </section>
+
+    <section class="widget__log">
+      <label>Event log</label>
+      <div id="logView" class="log"></div>
+    </section>
+
+    <footer class="widget__footer">
+      Unofficial PoC &middot; SAP Sales/Service Cloud CTI mashup demo
+    </footer>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
