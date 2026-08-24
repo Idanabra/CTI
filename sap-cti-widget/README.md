@@ -20,13 +20,15 @@ not an SAP product and not officially supported. It is modeled on:
   screen-pops / activity clips while testing.
 - Shows the exact **Target URL** every event is posted to, and enforces
   that it is `https://` (the field is highlighted and sends are blocked
-  if it isn't).
+  if it isn't). Note: this field is informational/documentation only —
+  see [Payload delivery](#payload-delivery-postmessage) below for why.
 - **Inbound Call** button → sends a `NOTIFY` event (new call, new
   correlation ID).
 - **Accept** button → sends an `ACCEPT` event for the same call.
 - **End** button → sends an `END` event, then resets so you can trigger
   another demo call.
-- A live JSON payload viewer and an event log for demoing/debugging.
+- A live payload viewer (shows the exact XML string sent) and an event
+  log for demoing/debugging.
 
 ## Files
 
@@ -38,11 +40,13 @@ not an SAP product and not officially supported. It is modeled on:
 
 ## Payload format
 
-Field names follow the SAP CTI Adapter Interface / community PoC
-widget convention. The widget sends a JSON string; if your adapter
-expects XML instead, wrap the same fields in XML tags (see the
-reference PoC widget linked above for an XML example) — `sendEvent()`
-in `script.js` is the single place to change the serialization.
+**The payload is XML, not JSON.** This was confirmed by live testing
+against a real SAP Sales Cloud tenant: the tenant's CTI listener
+rejected a JSON string with `Error in XML payload, payload is not in
+XML format.` The widget sends an XML string with a `<payload>` root
+element, matching the reference PoC widget's `_formXMLPayload()`
+convention. `buildXmlPayload()` in `script.js` is the single place to
+change the serialization if your adapter needs different tags.
 
 | Field | Notify | Accept | End | Notes |
 |---|---|---|---|---|
@@ -51,19 +55,32 @@ in `script.js` is the single place to change the serialization.
 | `Action` | `NOTIFY` | `ACCEPT` | `END` | Drives the SAP-side screen-pop / activity update |
 | `ANI` | `+972542188594` | `+972542188594` | `+972542188594` | Fixed demo caller number |
 | `ExternalReferenceID` | new GUID | same as Notify | same as Notify | Correlates the 3 events to one call |
-| `CallRecordingID` | — | new GUID | same as Accept | Only present from Accept onward |
 
-Example `NOTIFY` payload:
+Example `NOTIFY` payload, exactly as posted:
 
-```json
-{
-  "Type": "CALL",
-  "EventType": "INBOUND",
-  "Action": "NOTIFY",
-  "ANI": "+972542188594",
-  "ExternalReferenceID": "3f1a9e2c-7b4d-4a11-9c3e-1d2f5a6b7c8d"
-}
+```xml
+<payload>
+  <Type>CALL</Type>
+  <EventType>INBOUND</EventType>
+  <Action>NOTIFY</Action>
+  <ANI>+972542188594</ANI>
+  <ExternalReferenceID>3f1a9e2c-7b4d-4a11-9c3e-1d2f5a6b7c8d</ExternalReferenceID>
+</payload>
 ```
+
+## Payload delivery (`postMessage`)
+
+The widget posts to **both** `window.parent` and `window.top` (when
+they differ) using `"*"` as the `postMessage` target origin, mirroring
+the reference PoC widget. This is deliberate: `postMessage`'s
+`targetOrigin` argument is a delivery filter, not a label — if it
+doesn't match the *actual* origin of the receiving window exactly
+(protocol + host + port), the browser drops the message **silently**,
+with no console error. An earlier version of this widget derived
+`targetOrigin` from the visible Target URL field, which caused
+`postMessage` calls to silently fail to reach a real CRM tenant unless
+that field happened to be typed as the exact literal tenant origin.
+The Target URL field is now purely informational.
 
 ## Deploying as a mashup in SAP Sales/Service Cloud
 
@@ -73,24 +90,45 @@ SAP's mashup framework only embeds content served over **HTTPS**, so:
    Azure Static Web Apps, S3 + CloudFront, etc.). GitHub Pages is the
    quickest: enable Pages on this repo/folder and note the resulting
    `https://<user>.github.io/...` URL.
-2. In SAP Sales Cloud / Service Cloud, go to **Administrator →
-   Mashups (or Broadcast Messages / Communication Arrangement, depending
-   on your CTI setup) → New Mashup**, choose an **HTML/URL Mashup**
-   pointing at the hosted `index.html`, and assign it to the work
-   center / screen where the CTI panel should appear.
+2. In SAP Sales Cloud / Service Cloud, register that URL as the
+   tenant's actual **CTI Adapter** under **Business Configuration →
+   Communication System / Communication Arrangement → (Computer)
+   Telephony Integration**. Dropping the widget into a generic HTML
+   mashup/work-center tile is *not* enough for screen-pop — SAP's
+   built-in CTI listener only reacts to the frame it recognizes as the
+   registered adapter.
 3. Once embedded, set the widget's **Target URL** field to your actual
    tenant URL (e.g. `https://myXXXXXX.crm.cloud.sap`) so the on-screen
-   URL and the `postMessage` target origin reflect where the call
-   events are really going.
+   display reflects where the call events are really going. (This
+   field is documentation only — see above — it does not affect
+   delivery.)
+
+## Troubleshooting
+
+- **Nothing happens when I click a button, and no error anywhere.**
+  Open the browser console on the actual SAP tab (not the widget
+  iframe) and run:
+  ```js
+  window.addEventListener('message', e => console.log('MSG', e.origin, e.data));
+  ```
+  then click a button in the widget. If nothing logs, the message
+  isn't reaching that window (wrong frame nesting, or the tab you're
+  watching isn't the one hosting the widget). If it *does* log the XML
+  payload but there's still no screen-pop, the message is arriving
+  fine and the remaining gap is on SAP's side — most likely the widget
+  isn't registered as the tenant's CTI Adapter (see step 2 above).
+- **Console shows `Error in XML payload, payload is not in XML
+  format.`** — you're on an old cached copy of `script.js` from before
+  this fix; hard-refresh the widget's iframe.
 
 ## Security note (production use)
 
-This PoC uses the visible **Target URL** field to derive the
-`postMessage` target origin, and only checks that it's `https://`. For
-a production CTI integration:
+This PoC intentionally uses `"*"` as the `postMessage` target origin
+(see [Payload delivery](#payload-delivery-postmessage)). For a
+production CTI integration:
 
-- Restrict the target origin to your exact SAP tenant origin (never
-  `"*"`).
+- Restrict the target origin to your exact SAP tenant origin instead
+  of `"*"`, once you know the real embedding origin.
 - Validate the `origin` of any messages your adapter receives back
   from SAP.
 - Replace the hard-coded `ANI` with the real caller number from your
