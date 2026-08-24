@@ -126,25 +126,35 @@
       return;
     }
 
-    var targetUrl = normalizeUrl(els.targetUrl.value);
     var payload = buildPayload(action);
     var json = JSON.stringify(payload);
 
     els.payloadView.textContent = JSON.stringify(payload, null, 2);
 
+    // IMPORTANT: postMessage's targetOrigin argument is a delivery
+    // filter, not a label. If it doesn't match the *actual* origin of
+    // the receiving window exactly (protocol + host + port), the
+    // browser drops the message silently — no console error, nothing.
+    // The Target URL field above is shown for reference/documentation
+    // only; it is deliberately NOT used as the targetOrigin, because a
+    // typo or placeholder value there would silently break delivery.
+    // This mirrors the reference PoC widget (XML_PoC_Widget), which
+    // always posts with "*" for the same reason.
+    var posted = false;
     if (window.parent && window.parent !== window) {
-      // Real usage: widget is embedded as a mashup/iframe inside SAP
-      // Sales/Service Cloud. targetOrigin should be the exact tenant
-      // origin in production; here it is derived from the visible,
-      // https-only Target URL field above.
-      var targetOrigin;
-      try {
-        targetOrigin = new URL(targetUrl).origin;
-      } catch (e) {
-        targetOrigin = "*";
-      }
-      window.parent.postMessage(json, targetOrigin);
-      log(action, action + " posted to parent frame (" + targetOrigin + ")");
+      window.parent.postMessage(json, "*");
+      posted = true;
+    }
+    if (window.top && window.top !== window && window.top !== window.parent) {
+      // Some SAP mashup/Fiori Launchpad shells nest the widget inside
+      // more than one frame; also post to the top-most window so the
+      // real CTI listener (wherever it lives) still receives it.
+      window.top.postMessage(json, "*");
+      posted = true;
+    }
+
+    if (posted) {
+      log(action, action + " posted via postMessage(*) — target URL shown above is informational only");
     } else {
       // Standalone/demo mode: no parent frame to receive the message.
       log(action, action + " built (standalone mode, not embedded in an iframe — nothing to post to)");
